@@ -148,7 +148,8 @@ jobs:
             echo "Dispatching build.yml for $release_tag"
             gh workflow run build.yml \
               --repo "$GITHUB_REPOSITORY" \
-              --ref "$release_tag"
+              --ref main \
+              -f "release_tag=$release_tag"
           fi
 
           {

@@ -2,6 +2,12 @@ name: Build OpenWrt x86_64 packages
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing v* tag to build and publish using this workflow; leave empty for normal ref behavior"
+        required: false
+        type: string
+        default: ""
   push:
     branches:
       - main
@@ -14,7 +20,11 @@ on:
       - 'README.md'
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ddns-go-build-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -38,8 +48,19 @@ jobs:
             format: apk
 
     steps:
+      - name: Validate requested release tag
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*-[0-9]+$ ]]
+
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
 
       - name: Install build dependencies
         run: |
@@ -65,7 +86,8 @@ jobs:
         run: |
           set -euxo pipefail
           BASE_URL="https://downloads.openwrt.org/releases/${{ matrix.openwrt }}/targets/x86/64"
-          curl -fL --retry 5 --retry-delay 5 \
+          curl --http1.1 -fL --retry 5 --retry-all-errors --retry-delay 5 \
+            --connect-timeout 30 --max-time 900 \
             -o sdk.tar.zst \
             "${BASE_URL}/${{ matrix.sdk }}"
           echo "${{ matrix.sdk_sha256 }}  sdk.tar.zst" | sha256sum -c -
@@ -153,7 +175,9 @@ jobs:
 
   release:
     name: Publish Release
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    permissions:
+      contents: write
     needs:
       - build
     runs-on: ubuntu-24.04
@@ -174,9 +198,12 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
+          set -euo pipefail
+          gh release create "${RELEASE_TAG}" \
+            --verify-tag \
             dist/* \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "DDNS-GO OpenWrt ${GITHUB_REF_NAME}" \
+            --title "DDNS-GO OpenWrt ${RELEASE_TAG}" \
             --generate-notes
