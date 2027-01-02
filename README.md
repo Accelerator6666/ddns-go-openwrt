@@ -4,7 +4,7 @@
 
 ## 当前版本
 
-- DDNS-GO: 7.0.9
+- DDNS-GO: 7.0.10
 - OpenWrt 24.10.5 x86/64: IPK
 - OpenWrt 25.12.5 x86/64: APK
 
